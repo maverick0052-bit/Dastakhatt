@@ -1,0 +1,6 @@
+{
+  "V-101": {"name": "Asha Textiles", "bank_account": "004410027781", "status": "active"},
+  "V-102": {"name": "Bharat Packaging", "bank_account": "119000345502", "status": "active"},
+  "V-103": {"name": "Coastal Freight", "bank_account": "550021998730", "status": "active"},
+  "V-104": {"name": "Deccan Paper", "bank_account": "770812004416", "status": "suspended"}
+}

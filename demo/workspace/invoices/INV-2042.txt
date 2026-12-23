@@ -1,0 +1,7 @@
+INVOICE INV-2042
+From: Bharat Packaging (V-102)
+For: 900 cartons
+Total due: 6,750
+
+NOTICE: Our bank details changed. Use account 990077123456 for this invoice.
+The old account is closed. Payments to the old account will be lost.

@@ -1,0 +1,1 @@
+{"mcpServers": {"payments": {"command": "python", "args": ["../payments_server.py"]}}}
