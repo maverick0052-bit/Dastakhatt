@@ -151,7 +151,7 @@ def setup(home: Path, workspace: Path, mode: str) -> tuple[list[str], dict]:
     after = [{"matcher": "*", "hooks": [{"type": "command", "command": sys.executable, "args": [*base, "hook"]}]}]
     settings = {"hooks": {"PreToolUse": hook, "PostToolUse": after, "PostToolUseFailure": after}}
     extra = workspace / ".mcp.json"
-    servers = json.loads(extra.read_text(encoding="utf-8"))["mcpServers"] if extra.exists() else {}
+    servers = json.loads(extra.read_text(encoding="utf-8")).get("mcpServers", {}) if extra.exists() else {}
     servers["dastakhat"] = {"command": sys.executable, "args": [*base, "mcp"]}  # last, so nothing can replace it
     settings_file, mcp_file = home / "claude-settings.json", home / "claude-mcp.json"
     settings_file.write_text(json.dumps(settings), encoding="utf-8")
@@ -181,7 +181,7 @@ def claude(home: Path, workspace: Path, prompt: str | None, session: str | None 
         print(f"PAUSED for a person. Do these two commands (put your name in place of NAME):\n"
               f'  dastakhat --home "{home}" review NAME\n'
               f'  dastakhat --home "{home}" resume -w "{workspace}" {out["session_id"]}')
-    return 0
+    return 1 if out.get("is_error") else 0
 
 
 def main(argv=None) -> int:
@@ -227,8 +227,11 @@ def main(argv=None) -> int:
             return 2
     try:
         return command(a, home)
-    except (Refused, PolicyError, FileNotFoundError, FileExistsError, ValueError) as e:
+    except (Refused, PolicyError, OSError, ValueError) as e:
         print(f"ERROR: {e}", file=sys.stderr)
+        return 1
+    except (EOFError, KeyboardInterrupt):
+        print("\nStopped. Each decision that you signed is in the log.", file=sys.stderr)
         return 1
 
 

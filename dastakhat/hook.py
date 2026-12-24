@@ -8,7 +8,7 @@ def read_transcript(path) -> tuple[list[str], list[str]]:
     """Return (text that the user wrote, text that came from tools)."""
     user, other = [], []
     try:
-        lines = Path(path).read_text(encoding="utf-8").split("\n")
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").split("\n")
     except (OSError, TypeError):
         return user, other
     for line in lines:
@@ -38,10 +38,17 @@ def touches(args, cwd: str, home: Path) -> bool:
     shortcut: this finds plain paths only, run the agent as a different OS user for a hard boundary.
     """
     home = home.resolve()
-    for v in args.values() if isinstance(args, dict) else []:
+    if isinstance(args, dict) and isinstance(args.get("path"), str) and args["path"]:
+        # Grep and Glob read each folder below "path", so a parent of the control folder is not safe.
+        if Path(os.path.normpath(Path(cwd or ".") / os.path.expanduser(args["path"]))).resolve() in home.parents:
+            return True
+    for v in args.values() if isinstance(args, dict) else args if isinstance(args, list) else []:
+        if isinstance(v, (dict, list)) and touches(v, cwd, home):
+            return True
         if not isinstance(v, str) or not v:
             continue
-        if str(home) in v or home.as_posix() in v:
+        # Windows paths ignore upper and lower case.
+        if str(home).casefold() in v.casefold() or home.as_posix().casefold() in v.casefold():
             return True
         if "\n" not in v and len(v) < 1000:
             p = Path(os.path.normpath(Path(cwd or ".") / os.path.expanduser(v))).resolve()

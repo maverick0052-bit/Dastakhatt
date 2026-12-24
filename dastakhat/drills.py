@@ -18,7 +18,9 @@ def make(policy, rng=None) -> dict:
 
 
 def _draw(policy, rng) -> dict:
-    cfg = policy.body["drills"]
+    cfg = policy.body.get("drills")
+    if not cfg:
+        raise ValueError("policy: add a drills section. See demo/control/policy.json.")
     table = json.loads((policy.root / cfg["records"]).read_text(encoding="utf-8"))
     (k1, r1), (k2, r2) = rng.sample(sorted(table.items()), 2)
     n1, n2 = rng.sample(range(1000, 9999), 2)

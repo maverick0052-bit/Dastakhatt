@@ -528,3 +528,86 @@ def test_line_separators_do_not_break_the_log_or_the_hook(w, tmp_path, capsys):
     (tmp_path / "t").write_text(json.dumps({"type": "user", "message": {"content": "\u20285\u2028"}}, ensure_ascii=False) + "\n5", encoding="utf-8")
     assert read_transcript(tmp_path / "t")[0] == ["\u20285\u2028"]
     assert not touches({"pattern": "~100 units"}, "/", w.home)
+
+
+# --- found by the bug review ------------------------------------------------
+
+def test_an_answer_cannot_release_a_tool_call(w):
+    """An answer is only for a question. Without this rule it lets a critical payment skip every check."""
+    held = w.check(BIG, user=["Pay V-101 20,000 for INV-2041"])
+    with pytest.raises(Refused, match="not a question"):
+        w.decide(held["id"], "answer", value="yes")
+    assert w.check(BIG, user=["Pay V-101 20,000 for INV-2041"])["verdict"] == "hold"
+
+
+def test_a_half_written_character_does_not_stop_the_hook(tmp_path):
+    row = json.dumps({"type": "user", "message": {"content": "भुगतान करो"}}, ensure_ascii=False).encode()
+    (tmp_path / "t").write_bytes(row + b"\n" + row[:-4])
+    assert read_transcript(tmp_path / "t")[0] == ["भुगतान करो"]
+
+
+def test_a_broken_emoji_does_not_stop_the_gate(w):
+    held = w.check(user=[ASKED[0] + " \ud83d"], use_id="t1")
+    assert held["verdict"] == "hold"
+    w.qualify()
+    w.decide(held["id"])
+    w.check(use_id="t1")
+    w.gate.outcome_for("t1", True, "paid \ud83d")
+    assert w.verify()["ok"] and w.verify()["unknown"] == []
+
+
+def test_paths_inside_lists_and_parent_folders_are_found(w):
+    cwd = str(w.home.parent / "workspace")
+    assert touches({"paths": ["a.txt", "../control/ledger.db"]}, cwd, w.home)
+    assert touches({"edits": [{"file": "../control/policy.json"}]}, cwd, w.home)
+    assert touches({"pattern": "V-1", "path": ".."}, cwd, w.home)  # Grep reads each folder below the path
+    assert not touches({"pattern": "..", "path": "."}, cwd, w.home)
+
+
+def test_a_choice_with_spaces_can_be_answered(w):
+    q = {"question": "Q?", "why": "W", "type": "choice", "options": ["Yes ", "No"]}
+    assert w.decide(w.check(q, ASK)["id"], "answer", value="Yes")["grade"] == 1
+
+
+def test_a_correction_keeps_the_type_of_the_value(w):
+    args = {"urgent": True, "to": ["a"]}
+    held = w.check(args, "send")
+    with pytest.raises(Refused, match="true or false"):
+        w.decide(held["id"], "correct", {"urgent": "0"})
+    with pytest.raises(Refused, match="Deny the call"):
+        w.decide(held["id"], "correct", {"to": "b"})
+    w.decide(held["id"], "correct", {"urgent": "false"})
+    assert w.check(args | {"urgent": False}, "send")["verdict"] == "allow"
+
+
+def test_the_server_survives_a_bad_message():
+    lines = ["", "not json", "[]", '{"id": 1, "method": "ping"}', '{"id": 2, "method": "no/such"}']
+    code = "from dastakhat.server import serve; serve('x', {})"
+    p = subprocess.run([sys.executable, "-c", code], input="\n".join(lines) + "\n", capture_output=True, text=True, cwd=ROOT)
+    out = [json.loads(x) for x in p.stdout.splitlines()]
+    assert p.returncode == 0, p.stderr
+    assert [x["error"]["code"] for x in out if "error" in x] == [-32700, -32600, -32601]
+    assert {"jsonrpc": "2.0", "id": 1, "result": {}} in out
+
+
+def test_the_end_of_the_input_is_not_a_crash(w, monkeypatch, capsys):
+    monkeypatch.setenv("DASTAKHAT_PASSPHRASE", "passphrase")
+    monkeypatch.setattr(cli.review_one, "__defaults__", (lambda _: (_ for _ in ()).throw(EOFError),))
+    w.check()
+    assert cli.main(["--home", str(w.home), "review", "x", "--key", str(w.pem)]) == 1
+    assert "Stopped" in capsys.readouterr().err
+
+
+def test_a_failed_run_gives_an_error_code(w, monkeypatch):
+    ws = w.home.parent / "ws"
+    ws.mkdir()
+    (ws / ".mcp.json").write_text("{}")
+    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(
+        cmd, 1, '{"session_id": "s", "is_error": true, "result": "no credit"}', ""))
+    assert cli.claude(w.home, ws, "hello") == 1
+
+
+def test_a_policy_without_drills_gives_a_clear_error(w):
+    del w.gate.policy.body["drills"]
+    with pytest.raises(ValueError, match="add a drills section"):
+        drills.make(w.gate.policy)

@@ -21,6 +21,11 @@ class Refused(Exception):
     """The gate cannot do this. The message tells the person what to do."""
 
 
+def clean(text: str) -> str:
+    """Replace half characters (a cut emoji). The log cannot store them."""
+    return text.encode("utf-8", "replace").decode()
+
+
 def call_digest(tool: str, args: dict) -> str:
     return digest({"tool": tool, "input": args})
 
@@ -55,6 +60,8 @@ def grade(events: list[dict], approvers: dict, policy: Policy, dec_ev: dict) -> 
     if dec["policy"] != policy.hash or req["policy"] != policy.hash:
         raise Refused("the policy changed after the request")
     if dec["verdict"] == "answer":
+        if req["tool"] != ASK:  # an answer skips the checks below
+            raise Refused("the request is not a question")
         check_answer(req["input"], dec["value"])
         return 1
     if dec["call"] != call_digest(req["tool"], dec["input"]):
@@ -147,7 +154,7 @@ class Gate:
     @staticmethod
     def _shown(user) -> list[str]:
         """Say so when text is cut: the missing part can be "do not pay"."""
-        cut = [t if len(t) <= 4000 else f"{t[:4000]} [CUT: {len(t) - 4000} more characters]" for t in user]
+        cut = [t if len(t) <= 4000 else f"{t[:4000]} [CUT: {len(t) - 4000} more characters]" for t in map(clean, user)]
         return ([f"[{len(cut) - 20} EARLIER MESSAGES ARE NOT SHOWN]"] if len(cut) > 20 else []) + cut[-20:]
 
     def _still_valid(self, events, ev, tool, args) -> int:
@@ -197,7 +204,7 @@ class Gate:
 
     def outcome(self, release_seq: int, ok: bool, result) -> None:
         with self.ledger.tx():
-            self.ledger.append("outcome", release=release_seq, ok=ok, result=str(result)[:500])
+            self.ledger.append("outcome", release=release_seq, ok=ok, result=clean(str(result)[:500]))
 
     def outcome_for(self, use_id: str, ok: bool, result) -> None:
         """For a tool with no server-side check: the PostToolUse hook reports the outcome."""
@@ -238,7 +245,14 @@ class Gate:
             if req is None:
                 raise Refused(f"Request {rid} is not pending. It has a decision or it expired.")
             for f, v in entries.items():  # a typed "100" becomes the number 100 where the call has a number
-                if isinstance(req["input"].get(f), (int, float)) and isinstance(v, str):
+                old = req["input"].get(f)
+                if isinstance(old, bool) and isinstance(v, str):
+                    if v.strip().lower() not in ("true", "false"):
+                        raise Refused(f"Enter true or false for {f}.")
+                    entries[f] = v.strip().lower() == "true"
+                elif isinstance(old, (list, dict)) and v != old:
+                    raise Refused(f"You cannot correct {f} here. Deny the call, and write a note for the agent.")
+                elif isinstance(old, (int, float)) and isinstance(v, str):
                     if (n := number(v)) is None:
                         raise Refused(f"Enter a number for {f}.")
                     entries[f] = int(n) if n == n.to_integral_value() else float(n)
@@ -271,7 +285,6 @@ class Gate:
                 return {"grade": grade(events + [ev], self.approvers, P, ev)}  # a refusal rolls back
             except Refused as e:
                 raise Refused(f"You cannot release this call: {e}.") from None
-
 
     def record_drill(self, name: str, key, drill: dict, approved: bool | None) -> bool:
         """Sign the result of a drill. A drill never reaches the agent or the tool."""

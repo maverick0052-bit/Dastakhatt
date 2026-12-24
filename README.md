@@ -136,7 +136,7 @@ In an earlier test run, the agent got a signed answer but did not pay. It did no
 
 The last two rows are real failures. Only a careful person can stop them.
 
-**Automatic tests:** 60 pass.
+**Automatic tests:** 70 pass.
 
 ## Use it with your own tools
 

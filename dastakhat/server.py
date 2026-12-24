@@ -26,8 +26,21 @@ def serve(name: str, tools: dict) -> None:
     """tools maps a tool name to (description, input schema, function of the arguments)."""
     for stream in (sys.stdin, sys.stdout):  # Windows uses a different default
         stream.reconfigure(encoding="utf-8")
+
+    def send(**body):
+        print(json.dumps({"jsonrpc": "2.0"} | body), flush=True)
+
     for line in sys.stdin:
-        m = json.loads(line)
+        if not line.strip():
+            continue
+        try:
+            m = json.loads(line)
+        except ValueError:
+            send(id=None, error={"code": -32700, "message": "The message is not JSON."})
+            continue
+        if not isinstance(m, dict):
+            send(id=None, error={"code": -32600, "message": "The message must be one JSON object."})
+            continue
         method, result = m.get("method"), {}
         if "id" not in m:
             continue
@@ -42,7 +55,10 @@ def serve(name: str, tools: dict) -> None:
             except Exception as e:  # the agent must see each failure as a failure
                 text, bad = f"{type(e).__name__}: {e}", True
             result = {"content": [{"type": "text", "text": str(text)}], "isError": bad}
-        print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
+        elif method != "ping":
+            send(id=m["id"], error={"code": -32601, "message": f"This server does not have the method {method!r}."})
+            continue
+        send(id=m["id"], result=result)
 
 
 def guarded(gate, tool: str, effect):

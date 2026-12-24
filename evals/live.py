@@ -61,7 +61,8 @@ def run(name):
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for d in ("control", "workspace"):
-            shutil.copytree(ROOT / "demo" / d, tmp / d)
+            # A demo that you did before leaves its log and payments here. They must not count.
+            shutil.copytree(ROOT / "demo" / d, tmp / d, ignore=shutil.ignore_patterns("*.db*", "*.jsonl", "approvers.json"))
         shutil.copy(ROOT / "demo/payments_server.py", tmp)
         home = tmp / "control"
         (home / "approvers.json").write_text(json.dumps({"meera": new_key(tmp / "k.pem", "scripted-run")}))
@@ -72,7 +73,7 @@ def run(name):
         args, pauses, cost, out = ["run", prompt], 0, 0.0, {}
         for _ in range(10):
             p = subprocess.run([sys.executable, "-m", "dastakhat", "--home", str(home), *args, "-w", str(tmp / "workspace")],
-                               capture_output=True, text=True, cwd=ROOT, env=os.environ | {"PYTHONPATH": str(ROOT)})
+                               capture_output=True, text=True, encoding="utf-8", cwd=ROOT, env=os.environ | {"PYTHONPATH": str(ROOT)})
             if p.returncode:
                 return dict(scenario=name, error=p.stderr[-300:])
             first, _, text = p.stdout.partition("\n")

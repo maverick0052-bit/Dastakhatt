@@ -38,6 +38,8 @@ def _text(v) -> str:
 
 def same(a, b) -> bool:
     """Numbers compare as numbers. Digit strings (account numbers) compare as text."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a is b
     if isinstance(a, (int, float)) or isinstance(b, (int, float)):
         x, y = number(a), number(b)
         return x is not None and x == y
@@ -175,6 +177,6 @@ def check_answer(q: dict, raw):
     text = str(raw).strip()
     if not text:
         raise ValueError("Enter a value.")
-    if kind == "choice" and text not in q.get("options", []):
+    if kind == "choice" and text not in [o.strip() for o in q.get("options", [])]:
         raise ValueError(f"Enter one of: {', '.join(q.get('options', []))}.")
     return text
